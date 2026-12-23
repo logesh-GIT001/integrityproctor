@@ -1,7 +1,18 @@
 import json
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, Field, field_validator
 from typing import List, Optional, Any
 from datetime import datetime
+
+# Admin
+class LoginRequest(BaseModel):
+    username: str = Field(max_length=200)
+    password: str = Field(max_length=500)
+
+class PasswordConfirm(BaseModel):
+    password: str = Field(max_length=500)
+
+class AnswerGrade(BaseModel):
+    is_correct: bool
 
 # Candidate
 class CandidateCreate(BaseModel):
@@ -24,6 +35,17 @@ class CandidateResponse(BaseModel):
     created_at: datetime
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+class CandidatePublic(BaseModel):
+    """What the exam pages may see. Scores and the email address stay private."""
+    id: int
+    sec_id: Optional[str] = None
+    name: str
+    status: str
+    domain: Optional[str] = "General"
 
     class Config:
         from_attributes = True
@@ -90,11 +112,11 @@ class AnswerResponse(BaseModel):
 
 # IntegrityEvent
 class IntegrityEventCreate(BaseModel):
-    event_type: str
+    event_type: str = Field(max_length=40)
     timestamp: Optional[datetime] = None
-    confidence: float = 1.0
-    details: Optional[str] = None
-    evidence_snapshot: Optional[str] = None
+    confidence: float = Field(default=1.0, ge=0, le=1)
+    details: Optional[str] = Field(default=None, max_length=1000)
+    evidence_snapshot: Optional[str] = Field(default=None, max_length=3_000_000)
 
 class IntegrityEventResponse(BaseModel):
     id: int

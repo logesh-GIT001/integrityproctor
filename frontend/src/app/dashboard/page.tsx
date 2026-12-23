@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { API_BASE_URL } from "@/config";
+import { API_BASE_URL, SIGNED_OUT_EVENT, adminFetch, clearAdminToken, getAdminToken, setAdminToken } from "@/config";
 
 interface Candidate {
   id: number;
@@ -159,14 +159,6 @@ export default function Dashboard() {
   const [questionsSubTab, setQuestionsSubTab] = useState<"ai" | "manual">("ai");
   const [theme, setTheme] = useState<"light" | "dark">("dark");
 
-  // Admin Credentials Form state
-  const [newUsername, setNewUsername] = useState("");
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [credentialsSavedMessage, setCredentialsSavedMessage] = useState<string | null>(null);
-  const [credentialsErrorMessage, setCredentialsErrorMessage] = useState<string | null>(null);
-
   // Clear Database state
   const [clearingMessage, setClearingMessage] = useState<string | null>(null);
   const [isClearing, setIsClearing] = useState(false);
@@ -225,40 +217,72 @@ export default function Dashboard() {
 
   // Verify auth and theme on mount
   useEffect(() => {
-    const auth = sessionStorage.getItem("hr_logged_in");
-    if (auth === "true") {
+    if (getAdminToken()) {
       setIsAuthenticated(true);
     }
+    const onSignedOut = () => {
+      setIsAuthenticated(false);
+      setLoginError("Your session has ended. Please sign in again.");
+    };
+    window.addEventListener(SIGNED_OUT_EVENT, onSignedOut);
     const savedTheme = localStorage.getItem("dashboard_theme");
     if (savedTheme === "light" || savedTheme === "dark") {
       setTheme(savedTheme);
     }
+    return () => window.removeEventListener(SIGNED_OUT_EVENT, onSignedOut);
   }, []);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    const storedUser = localStorage.getItem("admin_username") || "admin";
-    const storedPass = localStorage.getItem("admin_password") || "password123";
-    if (username.trim() === storedUser && password === storedPass) {
-      sessionStorage.setItem("hr_logged_in", "true");
+    setLoginError("");
+    try {
+      const res = await fetch(`${API_BASE_URL}/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: username.trim(), password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setLoginError(typeof data.detail === "string" ? data.detail : "Could not sign in.");
+        return;
+      }
+      setAdminToken(data.token);
+      setPassword("");
       setIsAuthenticated(true);
-      setLoginError("");
-    } else {
-      setLoginError(`Invalid credentials. Try using ${storedUser} / ${storedPass}.`);
+    } catch {
+      setLoginError("Could not reach the server. Please try again.");
     }
   };
 
   const handleLogout = () => {
-    sessionStorage.removeItem("hr_logged_in");
+    clearAdminToken();
     setIsAuthenticated(false);
     setUsername("");
     setPassword("");
+    setCandidates([]);
+    setReport(null);
+    setSelectedId(null);
+  };
+
+  const handleGradeAnswer = async (answerId: number, isCorrect: boolean) => {
+    if (!selectedId) return;
+    const res = await adminFetch(`${API_BASE_URL}/candidates/${selectedId}/answers/${answerId}/grade`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ is_correct: isCorrect }),
+    });
+    if (res.ok) {
+      fetchCandidates();
+      fetchReport(selectedId, true);
+    } else {
+      alert("Failed to save the grade.");
+    }
   };
 
   // 1. Fetch Candidates List
   const fetchCandidates = async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/candidates/`);
+      const res = await adminFetch(`${API_BASE_URL}/candidates/`);
       if (res.ok) {
         const data = await res.json();
         setCandidates(data);
@@ -280,13 +304,13 @@ export default function Dashboard() {
       setAudioUrl(null);
     }
     try {
-      const res = await fetch(`${API_BASE_URL}/candidates/${candidateId}/report`);
+      const res = await adminFetch(`${API_BASE_URL}/candidates/${candidateId}/report`);
       if (res.ok) {
         const data = await res.json();
         setReport(data);
       }
       
-      const audioRes = await fetch(`${API_BASE_URL}/candidates/${candidateId}/audio`);
+      const audioRes = await adminFetch(`${API_BASE_URL}/candidates/${candidateId}/audio`);
       if (audioRes.ok) {
         const audioData = await audioRes.json();
         if (audioData.has_audio) {
@@ -338,7 +362,7 @@ export default function Dashboard() {
     if (!selectedId) return;
     setGeneratingAI(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/candidates/${selectedId}/ai-summary`, {
+      const res = await adminFetch(`${API_BASE_URL}/candidates/${selectedId}/ai-summary`, {
         method: "POST",
       });
       if (res.ok) {
@@ -366,7 +390,7 @@ export default function Dashboard() {
   const handleToggleBlock = async (candidateId: number, e: React.MouseEvent) => {
     e.stopPropagation();
     try {
-      const res = await fetch(`${API_BASE_URL}/candidates/${candidateId}/toggle-block`, {
+      const res = await adminFetch(`${API_BASE_URL}/candidates/${candidateId}/toggle-block`, {
         method: "POST",
       });
       if (res.ok) {
@@ -397,7 +421,7 @@ export default function Dashboard() {
     if (!confirm("Are you sure you want to reset this candidate's exam session? This will clear all recorded answers, grading statuses, telemetry events, and reset their status to 'invited' so they can take the test again.")) return;
     
     try {
-      const res = await fetch(`${API_BASE_URL}/candidates/${candidateId}/reset`, {
+      const res = await adminFetch(`${API_BASE_URL}/candidates/${candidateId}/reset`, {
         method: "POST",
       });
       if (res.ok) {
@@ -435,7 +459,7 @@ export default function Dashboard() {
     e.stopPropagation();
     if (!confirm("Are you sure you want to permanently delete this candidate's logs and data? This action cannot be undone.")) return;
     try {
-      const res = await fetch(`${API_BASE_URL}/candidates/${candidateId}`, {
+      const res = await adminFetch(`${API_BASE_URL}/candidates/${candidateId}`, {
         method: "DELETE",
       });
       if (res.ok) {
@@ -454,7 +478,7 @@ export default function Dashboard() {
   const fetchAllQuestions = async () => {
     setLoadingQuestions(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/questions`);
+      const res = await adminFetch(`${API_BASE_URL}/questions`);
       if (res.ok) {
         const data = await res.json();
         setAllQuestions(data);
@@ -469,7 +493,7 @@ export default function Dashboard() {
   const handleDeleteQuestion = async (qId: number) => {
     if (!confirm("Are you sure you want to delete this question? New candidates will not see it.")) return;
     try {
-      const res = await fetch(`${API_BASE_URL}/questions/${qId}`, {
+      const res = await adminFetch(`${API_BASE_URL}/questions/${qId}`, {
         method: "DELETE",
       });
       if (res.ok) {
@@ -503,7 +527,7 @@ export default function Dashboard() {
     if (selectedQuestionIds.length === 0) return;
     if (!confirm(`Are you sure you want to delete the ${selectedQuestionIds.length} selected questions?`)) return;
     try {
-      const res = await fetch(`${API_BASE_URL}/questions/delete-batch`, {
+      const res = await adminFetch(`${API_BASE_URL}/questions/delete-batch`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ids: selectedQuestionIds })
@@ -522,7 +546,7 @@ export default function Dashboard() {
   const handleDeleteAllQuestions = async () => {
     if (!confirm("Are you sure you want to delete ALL questions from the active pool? This cannot be undone.")) return;
     try {
-      const res = await fetch(`${API_BASE_URL}/questions`, {
+      const res = await adminFetch(`${API_BASE_URL}/questions`, {
         method: "DELETE"
       });
       if (res.ok) {
@@ -546,7 +570,7 @@ export default function Dashboard() {
     setEditError(null);
     setEditSuccess(null);
     try {
-      const res = await fetch(`${API_BASE_URL}/questions/${qId}`);
+      const res = await adminFetch(`${API_BASE_URL}/questions/${qId}`);
       if (res.ok) {
         const qData = await res.json();
         
@@ -644,7 +668,7 @@ export default function Dashboard() {
     }
 
     try {
-      const res = await fetch(`${API_BASE_URL}/questions/${editingQuestion.id}`, {
+      const res = await adminFetch(`${API_BASE_URL}/questions/${editingQuestion.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -669,7 +693,7 @@ export default function Dashboard() {
 
   const fetchSettings = async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/settings/overall_time_limit`);
+      const res = await adminFetch(`${API_BASE_URL}/settings/overall_time_limit`);
       if (res.ok) {
         const data = await res.json();
         if (data.value) {
@@ -680,7 +704,7 @@ export default function Dashboard() {
           setEnableOverallTimer(false);
         }
       }
-      const strikesRes = await fetch(`${API_BASE_URL}/settings/max_strikes`);
+      const strikesRes = await adminFetch(`${API_BASE_URL}/settings/max_strikes`);
       if (strikesRes.ok) {
         const data = await strikesRes.json();
         if (data.value) {
@@ -696,12 +720,12 @@ export default function Dashboard() {
     setSettingsSavedMessage(null);
     const value = enableOverallTimer ? (overallDuration * 60).toString() : null;
     try {
-      const res = await fetch(`${API_BASE_URL}/settings/overall_time_limit`, {
+      const res = await adminFetch(`${API_BASE_URL}/settings/overall_time_limit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ value }),
       });
-      const strikesRes = await fetch(`${API_BASE_URL}/settings/max_strikes`, {
+      const strikesRes = await adminFetch(`${API_BASE_URL}/settings/max_strikes`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ value: maxStrikes.toString() }),
@@ -767,7 +791,7 @@ export default function Dashboard() {
     }
 
     try {
-      const res = await fetch(`${API_BASE_URL}/questions`, {
+      const res = await adminFetch(`${API_BASE_URL}/questions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -820,7 +844,7 @@ export default function Dashboard() {
     setGeneratingQuestion(true);
     setGeneratedQuestionSuccess(null);
     try {
-      const res = await fetch(`${API_BASE_URL}/questions/generate`, {
+      const res = await adminFetch(`${API_BASE_URL}/questions/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: questionPrompt, domain: aiDomain === "Other" ? customAiDomain.trim() : aiDomain }),
@@ -875,7 +899,7 @@ export default function Dashboard() {
     const timeoutId = setTimeout(() => controller.abort(), 15000);
 
     try {
-      const res = await fetch(`${API_BASE_URL}/candidates/`, {
+      const res = await adminFetch(`${API_BASE_URL}/candidates/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -910,56 +934,23 @@ export default function Dashboard() {
     }
   };
 
-  const handleUpdateCredentials = (e: React.FormEvent) => {
-    e.preventDefault();
-    setCredentialsSavedMessage(null);
-    setCredentialsErrorMessage(null);
-
-    const storedPass = localStorage.getItem("admin_password") || "password123";
-    if (currentPassword !== storedPass) {
-      setCredentialsErrorMessage("Current password is incorrect.");
-      return;
-    }
-
-    if (!newUsername.trim() || !newPassword) {
-      setCredentialsErrorMessage("Username and password cannot be empty.");
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setCredentialsErrorMessage("Passwords do not match.");
-      return;
-    }
-    localStorage.setItem("admin_username", newUsername.trim());
-    localStorage.setItem("admin_password", newPassword);
-    setCredentialsSavedMessage("HR Login Credentials updated successfully!");
-    setNewUsername("");
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
-    setTimeout(() => setCredentialsSavedMessage(null), 4000);
-  };
-
   const handleClearDatabase = async () => {
-    const storedPass = localStorage.getItem("admin_password") || "password123";
     const passwordInput = prompt("🔑 SECURITY VERIFICATION:\nPlease enter your admin password to authorize resetting all database records:");
     
     if (passwordInput === null) {
       return;
     }
     
-    if (passwordInput !== storedPass) {
-      alert("❌ Authentication failed: Incorrect password. Database reset aborted.");
-      return;
-    }
-
     if (!confirm("⚠️ WARNING: This will permanently delete all candidate test records, answers, and webcam snapshots! This action cannot be undone. Do you want to proceed?")) {
       return;
     }
     setIsClearing(true);
     setClearingMessage(null);
     try {
-      const res = await fetch(`${API_BASE_URL}/settings/clear-all`, {
+      const res = await adminFetch(`${API_BASE_URL}/settings/clear-all`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: passwordInput }),
       });
       if (res.ok) {
         setClearingMessage("All candidate records and proctoring databases have been purged.");
@@ -968,7 +959,7 @@ export default function Dashboard() {
         setReport(null);
         setTimeout(() => setClearingMessage(null), 5000);
       } else {
-        setClearingMessage("Failed to purge database.");
+        setClearingMessage(res.status === 403 ? "Incorrect password. Nothing was deleted." : "Failed to purge database.");
       }
     } catch (err) {
       console.error(err);
@@ -987,7 +978,7 @@ export default function Dashboard() {
     if (!selectedId) return;
     if (!confirm("Add a manual security strike to this candidate? This will deduct 10 points from their trust score.")) return;
     try {
-      const res = await fetch(`${API_BASE_URL}/candidates/${selectedId}/log-event`, {
+      const res = await adminFetch(`${API_BASE_URL}/candidates/${selectedId}/log-event`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1183,11 +1174,6 @@ export default function Dashboard() {
             >
               Sign In to HR Suite
             </button>
-            <div className="text-center mt-4">
-              <p className="text-[10px] text-slate-500 font-mono">
-                Hint: admin / password123
-              </p>
-            </div>
           </form>
         </div>
       </div>
@@ -2009,12 +1995,32 @@ export default function Dashboard() {
                                     </span>
                                   )}
                                   <span className={`text-[9px] px-2 py-0.5 rounded font-bold uppercase ${
-                                    answer.is_correct 
+                                    answer.is_correct === null
+                                      ? "bg-amber-500/10 text-amber-600 border border-amber-500/20"
+                                      : answer.is_correct
                                       ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/20" 
                                       : "bg-rose-500/10 text-rose-600 border border-rose-500/20"
                                   }`}>
-                                    {answer.is_correct ? "PASSED" : "FAILED"}
+                                    {answer.is_correct === null ? "NEEDS REVIEW" : answer.is_correct ? "PASSED" : "FAILED"}
                                   </span>
+                                  {answer.question?.type !== "mcq" && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleGradeAnswer(answer.id, true)}
+                                        className="text-[10px] px-2 py-1 rounded font-bold border border-emerald-500/40 text-emerald-600 hover:bg-emerald-500/10 cursor-pointer"
+                                      >
+                                        Mark correct
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleGradeAnswer(answer.id, false)}
+                                        className="text-[10px] px-2 py-1 rounded font-bold border border-rose-500/40 text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                                      >
+                                        Mark incorrect
+                                      </button>
+                                    </>
+                                  )}
                                   <span className="text-xs text-slate-500 font-bold ml-1">
                                     +{answer.points_earned} pts
                                   </span>
@@ -3066,105 +3072,17 @@ export default function Dashboard() {
                     </div>
                   </div>
 
-                  {/* Section 2: Update Credentials Form */}
-                  <form onSubmit={handleUpdateCredentials} className={`p-5 rounded-xl border space-y-4 transition-colors duration-300 ${
+                  {/* Section 2: Where the login lives */}
+                  <div className={`p-5 rounded-xl border space-y-2 transition-colors duration-300 ${
                     theme === "light" ? "bg-slate-50 border-slate-200" : "bg-[#0B0F19] border-slate-850"
                   }`}>
                     <h3 className={`text-xs font-bold font-mono uppercase tracking-wider ${theme === "light" ? "text-slate-655" : "text-slate-400"}`}>
-                      🔑 Update HR Login Credentials
+                      🔑 HR Login
                     </h3>
                     <p className="text-[11px] text-slate-500">
-                      Change the username and password required to unlock this HR administration panel.
+                      The username and password are set on the server with ADMIN_USERNAME and ADMIN_PASSWORD. Change them there and restart the backend.
                     </p>
-                    
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div className="space-y-1.5">
-                        <label className="block text-[10px] uppercase font-bold tracking-wider text-slate-500">
-                          Current Password
-                        </label>
-                        <input
-                          type="password"
-                          required
-                          value={currentPassword}
-                          onChange={(e) => setCurrentPassword(e.target.value)}
-                          placeholder="••••••••"
-                          className={`w-full border rounded-lg px-3.5 py-2 text-xs focus:outline-none focus:ring-1 transition-all ${
-                            theme === "light"
-                              ? "bg-white border-slate-350 text-slate-800 focus:border-cyan-500 focus:ring-cyan-500"
-                              : "bg-[#0B0F19] border-slate-800 text-white focus:border-cyan-500 focus:ring-cyan-500"
-                          }`}
-                        />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label className="block text-[10px] uppercase font-bold tracking-wider text-slate-500">
-                          New Username
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={newUsername}
-                          onChange={(e) => setNewUsername(e.target.value)}
-                          placeholder="e.g. admin"
-                          className={`w-full border rounded-lg px-3.5 py-2 text-xs focus:outline-none focus:ring-1 transition-all ${
-                            theme === "light"
-                              ? "bg-white border-slate-350 text-slate-800 focus:border-cyan-500 focus:ring-cyan-500"
-                              : "bg-[#0B0F19] border-slate-800 text-white focus:border-cyan-500 focus:ring-cyan-500"
-                          }`}
-                        />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label className="block text-[10px] uppercase font-bold tracking-wider text-slate-550">
-                          New Password
-                        </label>
-                        <input
-                          type="password"
-                          required
-                          value={newPassword}
-                          onChange={(e) => setNewPassword(e.target.value)}
-                          placeholder="••••••••"
-                          className={`w-full border rounded-lg px-3.5 py-2 text-xs focus:outline-none focus:ring-1 transition-all ${
-                            theme === "light"
-                              ? "bg-white border-slate-350 text-slate-800 focus:border-cyan-500 focus:ring-cyan-500"
-                              : "bg-[#0B0F19] border-slate-800 text-white focus:border-cyan-500 focus:ring-cyan-500"
-                          }`}
-                        />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label className="block text-[10px] uppercase font-bold tracking-wider text-slate-550">
-                          Confirm Password
-                        </label>
-                        <input
-                          type="password"
-                          required
-                          value={confirmPassword}
-                          onChange={(e) => setConfirmPassword(e.target.value)}
-                          placeholder="••••••••"
-                          className={`w-full border rounded-lg px-3.5 py-2 text-xs focus:outline-none focus:ring-1 transition-all ${
-                            theme === "light"
-                              ? "bg-white border-slate-350 text-slate-800 focus:border-cyan-500 focus:ring-cyan-500"
-                              : "bg-[#0B0F19] border-slate-800 text-white focus:border-cyan-500 focus:ring-cyan-500"
-                          }`}
-                        />
-                      </div>
-                    </div>
-
-                    <button
-                      type="submit"
-                      className="bg-cyan-500 hover:bg-cyan-600 text-white px-4 py-2 rounded-lg font-bold font-mono text-[10px] uppercase transition cursor-pointer"
-                    >
-                      Save Credentials
-                    </button>
-
-                    {credentialsSavedMessage && (
-                      <p className="text-emerald-500 text-[11px] font-bold animate-pulse font-mono">{credentialsSavedMessage}</p>
-                    )}
-                    {credentialsErrorMessage && (
-                      <p className="text-rose-500 text-[11px] font-bold animate-pulse font-mono">{credentialsErrorMessage}</p>
-                    )}
-                  </form>
+                  </div>
 
                   {/* Section 3: Reset Database purger */}
                   <div className={`p-5 rounded-xl border space-y-4 transition-colors duration-300 ${

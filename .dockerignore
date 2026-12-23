@@ -9,4 +9,4 @@
 **/*.pyd
 .DS_Store
 dist
-.env
+.env*

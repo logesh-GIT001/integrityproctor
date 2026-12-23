@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, use } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { FaceLandmarker as FaceLandmarkerType, ObjectDetector as ObjectDetectorType } from "@mediapipe/tasks-vision";
-import { API_BASE_URL } from "@/config";
+import { ALLOW_CAMERA_BYPASS, API_BASE_URL } from "@/config";
 
 interface Question {
   id: number;
@@ -26,7 +26,7 @@ interface LogEntry {
 export default function AssessmentPage({ params }: { params: Promise<{ id: string }> }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const isCameraBypassed = searchParams.get("bypassCamera") === "true";
+  const isCameraBypassed = ALLOW_CAMERA_BYPASS && searchParams.get("bypassCamera") === "true";
   const { id: candidateId } = use(params);
   const candidateIdRef = useRef(candidateId);
   useEffect(() => {
@@ -157,7 +157,8 @@ export default function AssessmentPage({ params }: { params: Promise<{ id: strin
         // Initialize answer states
         const initialAnswers: { [qId: number]: string } = {};
         startData.questions.forEach((q: Question) => {
-          initialAnswers[q.id] = q.type === "coding" ? (q.sample_code || "") : "";
+          // Answers saved before a page reload are restored.
+          initialAnswers[q.id] = startData.saved_answers?.[q.id] ?? (q.type === "coding" ? (q.sample_code || "") : "");
         });
         setAnswers(initialAnswers);
         
@@ -932,7 +933,7 @@ export default function AssessmentPage({ params }: { params: Promise<{ id: strin
 
       if (!response.ok) throw new Error("Grading submission failed.");
       
-      addLog(`Graded Answer for: "${currentQ.title}"`, "info");
+      addLog(`Saved Answer for: "${currentQ.title}"`, "info");
       setGradingStatus((prev) => ({ ...prev, [currentQ.id]: "success" }));
       setSubmittedAnswers((prev) => ({ ...prev, [currentQ.id]: isActuallyAnswered }));
     } catch (err: any) {

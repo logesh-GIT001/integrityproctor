@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { API_BASE_URL } from "@/config";
+import { ALLOW_CAMERA_BYPASS, API_BASE_URL } from "@/config";
 
 export default function LandingPage() {
   const router = useRouter();
@@ -286,16 +286,12 @@ export default function LandingPage() {
                 <span className="text-white font-bold">{verifiedCandidate.name}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-400">Email:</span>
-                <span className="text-white truncate max-w-[200px]">{verifiedCandidate.email}</span>
-              </div>
-              <div className="flex justify-between">
                 <span className="text-slate-400">Exam Track:</span>
                 <span className="text-cyan-400 font-bold">{verifiedCandidate.domain}</span>
               </div>
             </div>
 
-            {checks.webcam.status !== "success" && (
+            {ALLOW_CAMERA_BYPASS && checks.webcam.status !== "success" && (
               <div className="flex items-start space-x-3 bg-amber-500/5 border border-amber-500/25 p-4 rounded-lg select-none">
                 <input
                   id="bypass-camera"

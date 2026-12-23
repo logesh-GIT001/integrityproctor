@@ -93,10 +93,10 @@ To save candidate webcam evidence screenshots (taken during cheating flags) and 
 3. Once the project dashboard is ready, click **Storage** on the left sidebar.
 4. Click **New Bucket** and configure:
    * **Bucket Name**: `proctor-uploads`
-   * **Public Access**: Toggle **ON** (so the admin dashboard can fetch and load preview URLs of snapshots and audio).
+   * **Public Access**: Keep this **OFF**. The backend serves files through short-lived signed links.
 5. Navigate to **Project Settings > API** and copy:
    * **Project URL**: `https://xxxxxxxxxxxxxx.supabase.co`
-   * **API Key (Project API keys -> anon/public)**: A long JWT token.
+   * **API Key (Project API keys -> service_role)**: Use it only in the backend's settings, never in the frontend or in Git.
 
 ---
 
@@ -121,7 +121,11 @@ Render hosts your python FastAPI environment and provides auto-scaling.
 |---|---|---|
 | `DATABASE_URL` | Neon Connection String (Postgres URI) | `postgresql://neondb_owner:...` |
 | `SUPABASE_URL` | Supabase Project URL | `https://xxxxxx.supabase.co` |
-| `SUPABASE_KEY` | Supabase Anon/Public API Key JWT | `eyJhbGciOiJIUzI1NiIsInR...` |
+| `SUPABASE_KEY` | Supabase service_role key (backend only) | `eyJhbGciOiJIUzI1NiIsInR...` |
+| `ADMIN_USERNAME` | HR dashboard username | `admin` |
+| `ADMIN_PASSWORD` | HR dashboard password, 12+ characters. **Required** | *(a long unique password)* |
+| `SECRET_KEY` | Signs sessions and media links | output of `openssl rand -hex 32` |
+| `CODE_RUNNER_URL` | Optional isolated [Piston](https://github.com/engineer-man/piston) server for coding questions | *(leave empty to review code by hand)* |
 | `GROQ_API_KEY` | Groq Cloud Key (Optional for AI reports) | `gsk_xxxxxx...` *(Falls back to heuristic model if empty)* |
 
 6. Click **Create Web Service**. 

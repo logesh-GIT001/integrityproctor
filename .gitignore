@@ -1,7 +1,7 @@
 # Dependencies
 node_modules/
 backend/venv/
-backend/__pycache__/
+__pycache__/
 .pnp
 .pnp.*
 
@@ -16,6 +16,7 @@ next-env.d.ts
 # Databases and secrets
 *.db
 .env*
+!.env.example
 *.pem
 
 # IDE / System files
